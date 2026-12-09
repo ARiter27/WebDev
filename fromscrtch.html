@@ -1,0 +1,76 @@
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>From Scratch</title>
+    <link rel="stylesheet" href="css/fromsratch.css">
+</head>
+<body>
+    <main class="page-shell">
+        <h1>Anatomy</h1>
+        <p><a href="index.html">Back to Resume</a></p>
+        <p><a href="webapp.html">Play Ghost Knight</a></p>
+        <nav class="page-links" aria-label="On-page navigation">
+            <a href="#photo-heading">Skeletal System</a>
+            <a href="#video-heading">Muscle Song</a>
+            <a href="#tableau-heading">EPL Injuries</a>
+        </nav>
+        <section class="page-outline" aria-labelledby="outline-heading">
+            <h2 id="outline-heading">Things to learn in Anatomy</h2>
+            <ol>
+                <li>Bones</li>
+                <li>Muscles</li>
+                <li>Organ Systems
+                    <ul>
+                        <li>Respiratory</li>
+                        <li>Digestive</li>
+                        <li>Cardiac</li>
+                    </ul>
+                </li>
+            </ol>
+        </section>
+        <figure class="featured-image" id="photo-heading">
+            <img src="assets/img/MD0533_img_1.jpg" alt="Labeled diagram of the human skeletal system" />
+            <figcaption>Human skeletal system reference diagram</figcaption>
+        </figure>
+        <section class="video-section" aria-labelledby="video-heading">
+            <h2 id="video-heading">Featured Video</h2>
+            <div class="video-frame">
+                <iframe
+                    title="Featured YouTube video"
+                    src="https://www.youtube.com/embed/VmcQfCcGScY"
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowfullscreen>
+                </iframe>
+            </div>
+            <p class="video-fallback" hidden>
+                If the player does not load, <a href="https://www.youtube.com/watch?v=VmcQfCcGScY" target="_blank" rel="noopener noreferrer">watch the video directly on YouTube</a>.
+            </p>
+        </section>
+
+        <section class="tableau-section" aria-labelledby="tableau-heading">
+            <h2 id="tableau-heading">EPL Injuries</h2>
+            <div class="tableau-frame">
+                <iframe
+                    title="EPL Injuries Tableau dashboard"
+                    src="https://public.tableau.com/views/EPLInjuries_4/Intro?:embed=y&amp;:showVizHome=no&amp;:showTabs=y&amp;:display_count=y&amp;:display_static_image=y"
+                    loading="lazy"
+                    allowfullscreen>
+                </iframe>
+            </div>
+            <p class="tableau-fallback" hidden>
+                If the dashboard does not appear, <a href="https://public.tableau.com/views/EPLInjuries_4/Intro?:embed=y&amp;:showVizHome=no&amp;:showTabs=y&amp;:display_count=y&amp;:display_static_image=y" target="_blank" rel="noopener noreferrer">open it directly in Tableau</a>.
+            </p>
+        </section>
+    </main>
+    <script>
+        document.querySelectorAll('iframe').forEach((iframe) => {
+            iframe.addEventListener('error', () => {
+                const fallback = iframe.closest('section').querySelector('[hidden]');
+                if (fallback) fallback.hidden = false;
+            });
+        });
+    </script>
+</body>
+</html>

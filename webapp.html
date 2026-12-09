@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ghost Knight</title>
+  <style>
+    :root { color-scheme: dark; --gold: #f4cf72; --forest: #183d32; --deep-forest: #10271f; --parchment: #f6e7b2; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      color: var(--parchment);
+      font-family: "Courier New", monospace;
+      background: radial-gradient(circle at top, #477b4a 0, #1d4735 48%, #0d211b 100%);
+    }
+    .game-shell {
+      width: min(100%, 760px);
+      padding: clamp(18px, 4vw, 34px);
+      text-align: center;
+      border: 6px solid #6b4528;
+      outline: 3px solid var(--gold);
+      border-radius: 5px;
+      background: var(--forest);
+      box-shadow: 0 0 0 8px #342219, 0 24px 70px rgba(0,0,0,.45);
+    }
+    h1 { margin: 0; color: var(--gold); font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: .08em; text-shadow: 3px 3px #39251c; }
+    .subtitle { margin: 4px 0 22px; color: #d7d995; }
+    .hud { display: flex; justify-content: space-between; gap: 18px; margin: 0 auto 14px; max-width: 620px; font-weight: 700; }
+    .hud span { color: var(--gold); }
+    canvas { display: block; width: min(100%, 620px); height: auto; margin: auto; border: 8px solid #342219; outline: 3px solid var(--gold); border-radius: 2px; background: #5d944c; image-rendering: pixelated; }
+    .controls { margin: 16px 0 0; color: #d7d995; font-size: .95rem; }
+    .page-links { margin-top: 18px; }
+    .page-links a { color: var(--gold); font-weight: 700; }
+    button { margin-top: 16px; padding: 12px 24px; border: 3px solid #6b4528; border-radius: 3px; color: #342219; background: var(--gold); font: inherit; font-weight: 800; cursor: pointer; box-shadow: 3px 3px #342219; }
+    button:hover { background: #ffe9a0; }
+    .overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(5, 19, 14, .78); }
+    .overlay-card { width: min(100%, 390px); padding: 28px; text-align: center; border: 5px solid #6b4528; outline: 3px solid var(--gold); border-radius: 3px; background: var(--forest); box-shadow: 8px 8px #0b1712; }
+    .overlay h2 { margin: 0 0 10px; color: var(--gold); font-size: 2rem; }
+    .overlay p { margin: 0; line-height: 1.55; color: var(--parchment); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main class="game-shell">
+    <h1>GHOST KNIGHT</h1>
+    <p class="subtitle">Jump, swing your sword, and hunt every ghost.</p>
+    <div class="hud" aria-live="polite">
+      <div>Score: <span id="score">0</span></div>
+      <div>Level: <span id="level">1</span></div>
+      <div>Ghosts: <span id="ghosts">0</span></div>
+      <div>HP: <span id="hp">100</span></div>
+      <div>Orbs: <span id="orbs">0</span>/8</div>
+      <div>Pocket: <span id="pocket">0</span>/3</div>
+    </div>
+    <canvas id="game" width="800" height="480" aria-label="Ghost Knight side-view game board"></canvas>
+    <p class="controls">Use <strong>A / D</strong> to move • <strong>SPACE</strong> to jump • <strong>S</strong> to attack • Collect orbs • <strong>H</strong> uses a pocket orb</p>
+    <p id="battle-message" class="controls">Choose a ghost to battle, then use S for Sword Slash.</p>
+    <nav class="page-links" aria-label="Page navigation">
+      <a href="fromscrtch.html">Back to From Scratch</a>
+    </nav>
+  </main>
+
+  <section id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
+    <div class="overlay-card">
+      <h2 id="overlay-title">Ready?</h2>
+      <p id="overlay-message">Press Start to begin. Collect health orbs, store up to 3, and press H to use one.</p>
+      <button id="start" type="button">Start game</button>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const scoreEl = document.getElementById('score');
+      const levelEl = document.getElementById('level');
+      const ghostsEl = document.getElementById('ghosts');
+      const hpEl = document.getElementById('hp');
+      const orbsEl = document.getElementById('orbs');
+      const pocketEl = document.getElementById('pocket');
+      const battleMessageEl = document.getElementById('battle-message');
+      const overlay = document.getElementById('overlay');
+      const overlayTitle = document.getElementById('overlay-title');
+      const overlayMessage = document.getElementById('overlay-message');
+      const startButton = document.getElementById('start');
+      const worldWidth = 2200;
+      const gravity = 1450;
+      const keys = new Set();
+      const ghostPath = [520, 720, 930, 1130, 1340, 1580, 1840, 2070];
+      const platforms = [
+        { x: 0, y: 420, width: worldWidth, height: 60 },
+        { x: 180, y: 335, width: 220, height: 18 },
+        { x: 510, y: 275, width: 230, height: 18 },
+        { x: 850, y: 350, width: 190, height: 18 },
+        { x: 990, y: 300, width: 230, height: 18 },
+        { x: 1170, y: 285, width: 230, height: 18 },
+        { x: 1510, y: 340, width: 250, height: 18 },
+        { x: 1850, y: 260, width: 220, height: 18 }
+      ];
+      let player, ghosts, healthOrbs, score, level, running, elapsed, cameraX, animationFrame, lastTime, battleTarget, enemyTurnAt, battleMode;
+
+      function resetGame() {
+        // The hero begins on the raised platform in the middle of the level.
+        player = { x: 1090, y: 260, width: 25, height: 40, vx: 0, vy: 0, dir: 1, onGround: true, attackTime: 0, jumpTime: 0, hp: 100, maxHp: 100, pocket: 0, attackCooldown: 0 };
+        ghosts = [
+          ghost(1030, '#ff5577', 0, 2, 272, 4), ghost(1130, '#55e9ff', 0, 3, 272, 4),
+          ghost(1240, '#ff9d4d', 0, 4, 257, 5), ghost(520, '#d26bff', 0, 0, 247, 1),
+          ghost(760, '#f4e04d', 0, 1, 392), ghost(1480, '#ff8c42', 0, 5, 392),
+          ghost(1900, '#78d6ff', 0, 6, 392), ghost(2070, '#f078b8', 0, 7, 392)
+        ];
+        healthOrbs = [
+          { x: 1070, y: 282, visible: true, respawnAt: 0 },
+          { x: 1340, y: 267, visible: true, respawnAt: 0 },
+          { x: 1640, y: 322, visible: true, respawnAt: 0 }
+        ];
+        score = 0; level = 1; elapsed = 0; cameraX = player.x - canvas.width / 2; battleTarget = null; enemyTurnAt = 0; battleMode = false;
+        battleMessageEl.textContent = 'Choose a ghost to battle, then use S for Sword Slash.';
+        updateHud(); draw();
+      }
+
+      function ghost(x, color, releaseAt, pathIndex, spawnY = 392, platformIndex = null) {
+        return { x, y: spawnY, spawnY, platformIndex, width: 28, height: 28, vx: 0, vy: 0, color, name: 'Wild Ghost', releaseAt: 0, active: true, defeated: false, dir: 1, pathIndex, hp: 100, maxHp: 100 };
+      }
+
+      function spawnGhosts(amount) {
+        const colors = ['#ff5577', '#55e9ff', '#ff9d4d', '#d26bff', '#f4e04d', '#ff8c42', '#78d6ff', '#f078b8'];
+        for (let index = 0; index < amount; index++) {
+          const pathIndex = (ghosts.length + index) % ghostPath.length;
+          ghosts.push(ghost(ghostPath[pathIndex], colors[(ghosts.length + index) % colors.length], 0, pathIndex));
+        }
+      }
+
+      function spawnHealthOrbs(amount) {
+        const locations = [
+          { x: 220, y: 317 }, { x: 330, y: 317 }, { x: 600, y: 257 },
+          { x: 700, y: 257 }, { x: 900, y: 332 }, { x: 1010, y: 282 },
+          { x: 1170, y: 282 }, { x: 1280, y: 267 }, { x: 1380, y: 267 },
+          { x: 1550, y: 322 }, { x: 1690, y: 322 }, { x: 1880, y: 242 },
+          { x: 2000, y: 242 }, { x: 420, y: 392 }, { x: 820, y: 392 }
+        ];
+        if (player.pocket > 0) return;
+        const slots = Math.min(amount, 8 - healthOrbs.length);
+        for (let index = 0; index < slots; index++) {
+          const location = locations[(healthOrbs.length + index) % locations.length];
+          healthOrbs.push({ x: location.x, y: location.y, visible: true, respawnAt: 0 });
+        }
+      }
+
+      function updateHud() {
+        scoreEl.textContent = score;
+        levelEl.textContent = level;
+        ghostsEl.textContent = ghosts.filter(item => !item.defeated).length;
+        hpEl.textContent = Math.max(0, Math.ceil(player.hp));
+        orbsEl.textContent = healthOrbs.filter(orb => orb.visible).length;
+        pocketEl.textContent = player.pocket;
+      }
+
+      function startGame() {
+        resetGame(); running = true; overlay.classList.add('hidden'); startButton.textContent = 'Play again';
+        lastTime = performance.now(); cancelAnimationFrame(animationFrame); animationFrame = requestAnimationFrame(gameLoop);
+      }
+
+      function endGame(won) {
+        running = false; cancelAnimationFrame(animationFrame);
+        overlayTitle.textContent = won ? 'You win!' : 'Game over';
+        overlayMessage.textContent = won ? `Every ghost has been defeated! Score: ${score}.` : `A ghost caught the hero. Score: ${score}.`;
+        overlay.classList.remove('hidden');
+      }
+
+      function gameLoop(now) {
+        if (!running) return;
+        const dt = Math.min((now - lastTime) / 1000, .035);
+        lastTime = now; elapsed += dt; update(dt); draw();
+        animationFrame = requestAnimationFrame(gameLoop);
+      }
+
+      function update(dt) {
+        updatePlayer(dt); updateGhosts(dt); updateBattle(dt);
+        if (ghosts.every(item => item.defeated)) {
+          if (level >= 5) return endGame(true);
+          level += 1;
+          spawnGhosts(level + 1);
+          spawnHealthOrbs(level + 1);
+          battleMessageEl.textContent = `Level ${level}! More floating health orbs appeared.`;
+        }
+        updateHud();
+      }
+
+      function updatePlayer(dt) {
+        if (battleMode) {
+          player.vx = 0;
+          if (player.attackTime > 0) player.attackTime -= dt;
+          if (player.attackCooldown > 0) player.attackCooldown -= dt;
+          return;
+        }
+        if (keys.has('a')) { player.vx = -270; player.dir = -1; }
+        else if (keys.has('d')) { player.vx = 270; player.dir = 1; }
+        else player.vx *= Math.pow(.001, dt);
+        player.x = Math.max(0, Math.min(worldWidth - player.width, player.x + player.vx * dt));
+        player.vy += gravity * dt; const oldBottom = player.y + player.height; player.y += player.vy * dt; player.onGround = false;
+        landOnPlatforms(player, oldBottom);
+        collectHealthOrbs();
+        if (player.attackTime > 0) player.attackTime -= dt;
+        if (player.attackCooldown > 0) player.attackCooldown -= dt;
+        if (player.jumpTime > 0) player.jumpTime -= dt;
+      }
+
+      function collectHealthOrbs() {
+        healthOrbs.forEach(orb => {
+          if (!orb.visible && elapsed >= orb.respawnAt && player.pocket === 0) orb.visible = true;
+          if (!orb.visible) return;
+          const close = Math.abs(player.x + player.width / 2 - orb.x) < 25 && Math.abs(player.y + player.height / 2 - orb.y) < 35;
+          if (close) {
+            const healed = Math.min(30, player.maxHp - player.hp);
+            if (healed > 0) {
+              player.hp += healed;
+              battleMessageEl.textContent = `Health orb restored ${healed} HP.`;
+              orb.visible = false;
+              orb.respawnAt = elapsed + 30;
+            } else if (player.pocket < 3) {
+              player.pocket += 1;
+              orb.visible = false;
+              orb.respawnAt = elapsed + 30;
+              battleMessageEl.textContent = `Health orb stored in pocket (${player.pocket}/3).`;
+            }
+          }
+        });
+      }
+
+      function usePocketOrb() {
+        if (!running || enemyTurnAt) return;
+        if (player.pocket <= 0) {
+          battleMessageEl.textContent = 'The health pocket is empty.';
+          return;
+        }
+        if (player.hp >= player.maxHp) {
+          battleMessageEl.textContent = 'Health is already full.';
+          return;
+        }
+        player.pocket -= 1;
+        player.hp = Math.min(player.maxHp, player.hp + 30);
+        battleMessageEl.textContent = `Pocket orb restored 30 HP (${player.pocket}/3 left).`;
+      }
+
+      function updateBattle() {
+        if (!enemyTurnAt || elapsed < enemyTurnAt) return;
+        if (battleTarget && !battleTarget.defeated) {
+          const damage = 8 + level * 2;
+          player.hp -= damage;
+          battleMessageEl.textContent = `${battleTarget.name} used Ghost Counter for ${damage} damage!`;
+          if (player.hp <= 0) return endGame(false);
+        }
+        enemyTurnAt = 0;
+      }
+
+      function startAttack() {
+        if (!running || player.attackCooldown > 0 || enemyTurnAt) return;
+        const target = ghosts.filter(item => item.active && !item.defeated)
+          .sort((a, b) => Math.abs(a.x - player.x) - Math.abs(b.x - player.x))[0];
+        if (!target || Math.abs(target.x - player.x) > 320) {
+          battleMessageEl.textContent = 'No ghost is close enough to battle.';
+          return;
+        }
+        battleTarget = target;
+        battleMode = true;
+        player.attackTime = .35;
+        player.attackCooldown = .8;
+        const damage = 28 + level * 2;
+        target.hp -= damage;
+        battleMessageEl.textContent = `Hero used Sword Slash for ${damage} damage!`;
+        if (target.hp <= 0) {
+          target.defeated = true;
+          target.active = false;
+          score += 100;
+          battleMessageEl.textContent = `${target.name} was defeated!`;
+          battleTarget = null;
+          battleMode = false;
+        } else {
+          enemyTurnAt = elapsed + .65;
+        }
+      }
+
+      function landOnPlatforms(actor, oldBottom) {
+        for (const platform of platforms) {
+          const overlapsX = actor.x + actor.width > platform.x && actor.x < platform.x + platform.width;
+          if (overlapsX && actor.vy >= 0 && oldBottom <= platform.y && actor.y + actor.height >= platform.y) {
+            actor.y = platform.y - actor.height; actor.vy = 0; actor.onGround = true; return;
+          }
+        }
+      }
+
+      function updateGhosts(dt) {
+        if (battleMode) return;
+        ghosts.forEach(item => {
+          if (item.defeated) return;
+          if (!item.active && elapsed >= item.releaseAt) { item.active = true; item.y = 392; item.vy = 0; }
+          if (!item.active) return;
+          if (item === battleTarget && enemyTurnAt) return;
+          if (item.platformIndex !== null) {
+            const platform = platforms[item.platformIndex];
+            item.y = platform.y - item.height;
+            item.vy = 0;
+            item.vx = item.dir * (75 + level * 5);
+            item.x += item.vx * dt;
+            if (item.x <= platform.x + 5 || item.x + item.width >= platform.x + platform.width - 5) item.dir *= -1;
+            return;
+          }
+          const target = ghostPath[item.pathIndex];
+          if (Math.abs(item.x - target) < 12) item.pathIndex = (item.pathIndex + 1) % ghostPath.length;
+          item.dir = ghostPath[item.pathIndex] > item.x ? 1 : -1;
+          item.vx = item.dir * (105 + level * 8); item.x += item.vx * dt;
+          item.x = Math.max(20, Math.min(worldWidth - item.width - 20, item.x));
+          const oldBottom = item.y + item.height; item.vy += gravity * dt; item.y += item.vy * dt; landOnPlatforms(item, oldBottom);
+        });
+      }
+
+      function draw() {
+        cameraX = Math.max(0, Math.min(worldWidth - canvas.width, player.x - canvas.width * .42));
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (battleMode && battleTarget) {
+          drawBattleScene();
+          return;
+        }
+        const sky = ctx.createLinearGradient(0, 0, 0, canvas.height); sky.addColorStop(0, '#7db4bd'); sky.addColorStop(1, '#d5c47d'); ctx.fillStyle = sky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.save(); ctx.translate(-cameraX, 0);
+        drawBackground(); platforms.forEach(drawPlatform); healthOrbs.forEach(drawHealthOrb); ghosts.forEach(drawGhost); drawPlayer(); ctx.restore();
+        drawBattleBars();
+      }
+
+      function drawBattleScene() {
+        const battleSky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        battleSky.addColorStop(0, '#3a315e'); battleSky.addColorStop(1, '#b07955');
+        ctx.fillStyle = battleSky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#2e4939'; ctx.fillRect(0, 350, canvas.width, 130);
+        ctx.fillStyle = '#6d8b4e'; ctx.fillRect(0, 350, canvas.width, 8);
+        ctx.fillStyle = '#f4cf72'; ctx.font = 'bold 26px Courier New'; ctx.fillText('BATTLE!', 335, 48);
+        ctx.fillStyle = '#f6e7b2'; ctx.font = '16px Courier New'; ctx.fillText('HERO', 105, 105); ctx.fillText(battleTarget.name, 570, 105);
+        drawBattleHero(210, 350); drawBattleGhost(610, 350);
+        drawBar(75, 120, 180, 12, player.hp / player.maxHp, '#4caf50');
+        drawBar(545, 120, 180, 12, battleTarget.hp / battleTarget.maxHp, '#d94b4b');
+        ctx.fillStyle = '#f6e7b2'; ctx.font = '14px Courier New';
+        ctx.fillText(`${Math.ceil(player.hp)} / ${player.maxHp}`, 75, 150);
+        ctx.fillText(`${Math.ceil(battleTarget.hp)} / ${battleTarget.maxHp}`, 545, 150);
+        ctx.fillText(enemyTurnAt ? 'Enemy turn...' : 'Press S to use Sword Slash • H to use a pocket orb', 150, 440);
+      }
+
+      function drawBattleHero(x, y) {
+        ctx.fillStyle = '#315f3e'; ctx.fillRect(x - 25, y - 95, 50, 65);
+        ctx.fillStyle = '#e8b56c'; ctx.fillRect(x - 20, y - 125, 40, 32);
+        ctx.fillStyle = '#3d8d4a'; ctx.fillRect(x - 30, y - 85, 60, 48);
+        ctx.fillStyle = '#f1cf78'; ctx.fillRect(x - 35, y - 135, 70, 12);
+        ctx.fillStyle = '#c98948'; ctx.fillRect(x - 20, y - 30, 15, 30); ctx.fillRect(x + 5, y - 30, 15, 30);
+        ctx.strokeStyle = '#f5f7ff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x + 8, y - 70); ctx.lineTo(x + 78, y - 105); ctx.stroke();
+        ctx.strokeStyle = '#d69a52'; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(x - 15, y - 75); ctx.lineTo(x + 12, y - 50); ctx.stroke();
+      }
+
+      function drawBattleGhost(x, y) {
+        ctx.fillStyle = battleTarget.color; ctx.beginPath(); ctx.arc(x, y - 70, 42, Math.PI, 0); ctx.lineTo(x + 42, y); ctx.lineTo(x + 21, y - 15); ctx.lineTo(x, y); ctx.lineTo(x - 21, y - 15); ctx.lineTo(x - 42, y); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillRect(x - 23, y - 78, 18, 24); ctx.fillRect(x + 5, y - 78, 18, 24);
+        ctx.fillStyle = '#263d32'; ctx.fillRect(x - 18, y - 72, 8, 12); ctx.fillRect(x + 10, y - 72, 8, 12);
+      }
+
+      function drawBackground() {
+        ctx.fillStyle = '#507d66';
+        for (let x = -100; x < worldWidth; x += 240) { ctx.beginPath(); ctx.moveTo(x, 420); ctx.lineTo(x + 110, 180); ctx.lineTo(x + 270, 420); ctx.fill(); }
+        ctx.fillStyle = '#315c49';
+        for (let x = 0; x < worldWidth; x += 180) { ctx.fillRect(x, 390, 5, 30); ctx.beginPath(); ctx.arc(x + 3, 380, 22, 0, Math.PI * 2); ctx.fill(); }
+      }
+
+      function drawPlatform(platform) {
+        ctx.fillStyle = '#6e452b'; ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+        ctx.fillStyle = '#82a04b'; ctx.fillRect(platform.x, platform.y, platform.width, 7);
+        ctx.strokeStyle = '#c6aa5b'; ctx.lineWidth = 2; ctx.strokeRect(platform.x, platform.y, platform.width, platform.height);
+      }
+
+      function drawHealthOrb(orb) {
+        if (!orb.visible) return;
+        const pulse = Math.sin(performance.now() / 180 + orb.x) * 3;
+        ctx.fillStyle = '#fff3a6'; ctx.beginPath(); ctx.arc(orb.x, orb.y + pulse, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e85b63'; ctx.fillRect(orb.x - 3, orb.y - 7 + pulse, 6, 14); ctx.fillRect(orb.x - 7, orb.y - 3 + pulse, 14, 6);
+        ctx.strokeStyle = '#f4cf72'; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      function drawPlayer() {
+        const bob = player.jumpTime > 0 ? Math.sin((player.jumpTime / .55) * Math.PI) * 5 : 0;
+        const x = player.x + player.width / 2, y = player.y + player.height - bob;
+        ctx.fillStyle = '#315f3e'; ctx.fillRect(x - 10, y - 29, 20, 25);
+        ctx.fillStyle = '#e8b56c'; ctx.fillRect(x - 8, y - 38, 16, 12);
+        ctx.fillStyle = '#3d8d4a'; ctx.fillRect(x - 12, y - 25, 24, 18);
+        ctx.fillStyle = '#f1cf78'; ctx.fillRect(x - 15, y - 42, 30, 5);
+        ctx.fillStyle = '#c98948'; ctx.fillRect(x - 9, y - 6, 7, 6); ctx.fillRect(x + 2, y - 6, 7, 6);
+        ctx.strokeStyle = '#f5f7ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y - 17); ctx.lineTo(x + player.dir * 35, y - 30); ctx.stroke();
+        ctx.strokeStyle = '#d69a52'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - player.dir * 6, y - 21); ctx.lineTo(x + player.dir * 6, y - 12); ctx.stroke();
+      }
+
+      function drawGhost(item) {
+        if (item.defeated) return;
+        const x = item.x + item.width / 2, y = item.y + item.height;
+        ctx.fillStyle = item.active ? item.color : '#6d826d'; ctx.beginPath(); ctx.arc(x, y - 22, 14, Math.PI, 0); ctx.lineTo(x + 14, y); ctx.lineTo(x + 7, y - 5); ctx.lineTo(x, y); ctx.lineTo(x - 7, y - 5); ctx.lineTo(x - 14, y); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillRect(x - 8, y - 25, 6, 8); ctx.fillRect(x + 2, y - 25, 6, 8);
+        ctx.fillStyle = '#263d32'; ctx.fillRect(x - 5, y - 23, 3, 4); ctx.fillRect(x + 5, y - 23, 3, 4);
+        if (battleTarget === item) drawBar(x - 28, y - 43, 56, 6, item.hp / item.maxHp, '#d94b4b');
+      }
+
+      function drawBattleBars() {
+        const barWidth = 150;
+        ctx.fillStyle = '#342219'; ctx.fillRect(18, 18, barWidth + 8, 18);
+        ctx.fillStyle = '#4caf50'; ctx.fillRect(22, 22, barWidth * (player.hp / player.maxHp), 10);
+        ctx.strokeStyle = '#f4cf72'; ctx.strokeRect(18, 18, barWidth + 8, 18);
+        ctx.fillStyle = '#f6e7b2'; ctx.font = '12px Courier New'; ctx.fillText('HERO HP', 24, 58);
+        if (battleTarget) { ctx.fillText(battleTarget.name, canvas.width - 170, 27); }
+      }
+
+      function drawBar(x, y, width, height, ratio, color) {
+        ctx.fillStyle = '#342219'; ctx.fillRect(x - 2, y - 2, width + 4, height + 4);
+        ctx.fillStyle = color; ctx.fillRect(x, y, width * Math.max(0, ratio), height);
+      }
+
+      document.addEventListener('keydown', event => {
+        if (!running) return;
+        const pressed = event.key.toLowerCase();
+        if (['a', 'd', 'w', 's', 'h', ' '].includes(pressed) || event.code === 'Space') event.preventDefault();
+        if (pressed === 'a' || pressed === 'd') keys.add(pressed);
+        if (pressed === 's') startAttack();
+        if (pressed === 'h') usePocketOrb();
+        if ((event.code === 'Space' || pressed === ' ') && player.onGround) { player.vy = -570; player.onGround = false; player.jumpTime = .55; }
+      });
+      document.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
+      startButton.addEventListener('click', startGame);
+      resetGame();
+    })();
+  </script>
+</body>
+</html>
